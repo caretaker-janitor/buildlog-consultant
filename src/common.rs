@@ -3349,6 +3349,8 @@ lazy_static::lazy_static! {
     secondary_matcher!(
     r".*:[0-9]+: \*\*\* missing separator\.  Stop\."),
     secondary_matcher!(
+    r".*:[0-9]+: \*\*\* recipe commences before first target\.  Stop\."),
+    secondary_matcher!(
     r"[0-9]+ tests: [0-9]+ ok, [0-9]+ failure\(s\), [0-9]+ test\(s\) skipped"),
     secondary_matcher!(
     r"\*\*Error:\*\* (.*)"),
@@ -3512,7 +3514,7 @@ lazy_static::lazy_static! {
     secondary_matcher!(
     r"libtool:   error: cannot find the library \'(.*)\' or unhandled argument \'(.*)\'"),
     secondary_matcher!(
-    r"npm ERR\! (.*)"),
+    r"^npm (?:ERR\!|error) (.*)"),
     secondary_matcher!(
     r"install: failed to access \'(.*)\': (.*)"),
     secondary_matcher!(
@@ -3564,6 +3566,10 @@ lazy_static::lazy_static! {
     r"(.*\.hs):[0-9]+:[0-9]+: error:"),
     secondary_matcher!(
     r"go1: internal compiler error: .*"),
+    secondary_matcher!(
+    r"go: inconsistent vendoring in (.*):"),
+    secondary_matcher!(
+    r#"The project was not configured: run "waf configure" first\!"#),
 ];
 }
 
@@ -6858,6 +6864,34 @@ Call Stack (most recent call first):
         assert!(super::find_secondary_build_failure(&["Unknown option --foo"], 10).is_some());
         assert!(
             super::find_secondary_build_failure(&["Unknown option --foo, ignoring."], 10).is_none()
+        );
+        assert_just_match(
+            vec![
+                "npm error code EALLOWGIT",
+                "make[1]: *** [debian/rules:18: override_dh_auto_install] Error 1",
+            ],
+            1,
+        );
+        assert_just_match(
+            vec![
+                "debian/rules:11: *** recipe commences before first target.  Stop.",
+                "dpkg-buildpackage: error: debian/rules clean subprocess failed with exit status 2",
+            ],
+            1,
+        );
+        assert_just_match(
+            vec![
+                "go: inconsistent vendoring in /build/foo-1.0:",
+                "make[1]: *** [Makefile:70: bin/foo] Error 1",
+            ],
+            1,
+        );
+        assert_just_match(
+            vec![
+                r#"The project was not configured: run "waf configure" first!"#,
+                "make: *** [Makefile:7: all] Error 1",
+            ],
+            1,
         );
     }
 
