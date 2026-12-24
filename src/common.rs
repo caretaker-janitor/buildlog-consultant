@@ -895,6 +895,7 @@ lazy_static::lazy_static! {
     regex_line_matcher!(r"^configure: error: Documentation enabled but rst2html not found.", |_| Ok(Some(Box::new(MissingCommand { command: "rst2html".to_string() })))),
     regex_line_matcher!(r"^cannot run pkg-config to check .* version at (.*) line [0-9]+\.", |_| Ok(Some(Box::new(MissingCommand { command: "pkg-config".to_string() })))),
     regex_line_matcher!(r"^Error: pkg-config not found!", |_| Ok(Some(Box::new(MissingCommand { command: "pkg-config".to_string() })))),
+    regex_line_matcher!(r"^configure: error: The pkg-config script could not be found or is too old\.", |_| Ok(Some(Box::new(MissingVagueDependency::simple("pkg-config"))))),
     regex_line_matcher!(r"^\*\*\* pkg-config (.*) or newer\. You can download pkg-config", |m| Ok(Some(Box::new(MissingVagueDependency {
         name: "pkg-config".to_string(),
         minimum_version: Some(m.get(1).unwrap().as_str().to_string()),
@@ -2692,7 +2693,7 @@ lazy_static::lazy_static! {
         |m| Ok(Some(Box::new(MissingVagueDependency::simple(m.get(1).unwrap().as_str()))))
     ),
     regex_line_matcher!(
-        r"configure: error: .*You need (.*) installed.",
+        r"configure: error: .*You need (?:to have )?(.*) installed.",
         |m| Ok(Some(Box::new(MissingVagueDependency::simple(m.get(1).unwrap().as_str()))))
     ),
     regex_line_matcher!(r"To build (.*) you need (.*)", |m| Ok(Some(Box::new(MissingVagueDependency::simple(m.get(1).unwrap().as_str()))))),
@@ -3044,6 +3045,15 @@ lazy_static::lazy_static! {
         regex_para_matcher!(
             r"Failed to find (.*) \(missing: .*\)",
             |m| Ok(Some(Box::new(MissingVagueDependency::simple(m.get(1).unwrap().as_str()))))
+        ),
+        regex_para_matcher!(
+            r"Could not find ([^,\n]+?)(?: >= ([^ ]+))? \(missing: .*\)",
+            |m| Ok(Some(Box::new(MissingVagueDependency {
+                name: m.get(1).unwrap().as_str().to_string(),
+                minimum_version: m.get(2).map(|v| v.as_str().to_string()),
+                current_version: None,
+                url: None
+            })))
         ),
         regex_para_matcher!(
             r"Couldn\'t find ([^ ]+) development files\..*",
@@ -4137,6 +4147,20 @@ mod tests {
             vec!["gperf not found"],
             1,
             Some(MissingVagueDependency::simple("gperf")),
+        );
+        assert_match(
+            vec![r#"configure: error: "Error! You need to have libssl installed""#],
+            1,
+            Some(MissingVagueDependency::simple("libssl")),
+        );
+        assert_match(
+            vec![
+                "configure: error: The pkg-config script could not be found or is too old.  Make sure it",
+                "is in your PATH or set the PKG_CONFIG environment variable to the full",
+                "path to pkg-config.",
+            ],
+            1,
+            Some(MissingVagueDependency::simple("pkg-config")),
         );
         assert_match(
             vec!["You need gperf"],
@@ -6810,6 +6834,21 @@ Call Stack (most recent call first):
   """#.split_inclusive('\n').collect::<Vec<&str>>(),
             5,
             Some(MissingVagueDependency::simple("GPGME")),
+        );
+        assert_match(
+            vec![
+                "CMake Error at /usr/share/cmake-4.4/Modules/FindPackageHandleStandardArgs.cmake:290 (message):",
+                "  Could not find Berkeley DB >= 4.1 (missing: BERKELEY_INCLUDE_DIRS",
+                "  BERKELEY_LIBRARIES)",
+                "Call Stack (most recent call first):",
+            ],
+            3,
+            Some(MissingVagueDependency {
+                name: "Berkeley DB".to_owned(),
+                minimum_version: Some("4.1".to_owned()),
+                current_version: None,
+                url: None,
+            }),
         );
     }
 
