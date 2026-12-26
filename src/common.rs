@@ -363,6 +363,41 @@ impl Matcher for PythonFileNotFoundErrorMatcher {
 }
 
 #[derive(Debug, Clone)]
+struct PythonModuleNotFoundErrorMatcher;
+
+impl Matcher for PythonModuleNotFoundErrorMatcher {
+    fn extract_from_lines(&self, lines: &[&str], offset: usize) -> MatchResult {
+        let Some((_, module)) = lazy_regex::regex_captures!(
+            r"^\s*ModuleNotFoundError: No module named '(.*)'",
+            lines[offset].trim_end_matches('\n')
+        ) else {
+            return Ok(None);
+        };
+        // Sphinx autodoc only warns when it cannot import a module, and the
+        // docs build goes on, so the failure that ended the build is elsewhere.
+        let warning = lines[..offset]
+            .iter()
+            .rev()
+            .find(|l| !l.starts_with(' ') && !l.starts_with("Traceback "));
+        if warning.is_some_and(|l| l.starts_with("WARNING: autodoc: failed to import ")) {
+            return Ok(None);
+        }
+        Ok(Some(Failure::new(
+            SingleLineMatch {
+                origin: Origin("python".into()),
+                offset,
+                line: lines[offset].to_string(),
+            },
+            Some(Box::new(MissingPythonModule {
+                module: module.to_string(),
+                python_version: Some(3),
+                minimum_version: None,
+            })),
+        )))
+    }
+}
+
+#[derive(Debug, Clone)]
 struct MultiLinePerlMissingModulesErrorMatcher;
 
 impl Matcher for MultiLinePerlMissingModulesErrorMatcher {
@@ -672,13 +707,7 @@ lazy_static::lazy_static! {
                 minimum_version: None,
             })))
         }),
-        regex_line_matcher!(r"^\s*ModuleNotFoundError: No module named '(.*)'",|m| {
-            Ok(Some(Box::new(MissingPythonModule {
-                module: m.get(1).unwrap().as_str().to_string(),
-                python_version: Some(3),
-                minimum_version: None,
-            })))
-        }),
+        Box::new(PythonModuleNotFoundErrorMatcher),
         regex_line_matcher!(r"^Could not import extension .* \(exception: No module named (.*)\)", |m| {
             Ok(Some(Box::new(MissingPythonModule {
                 module: m.get(1).unwrap().as_str().trim().to_string(),
@@ -6182,6 +6211,17 @@ error: invalid command 'test'
                 python_version: Some(3),
                 minimum_version: None,
             }),
+        );
+        assert_just_match(
+            vec![
+                "WARNING: autodoc: failed to import 'test_bar' from module 'foo.tests'; the following exception was raised:",
+                "Traceback (most recent call last):",
+                "  File \"/usr/lib/python3/dist-packages/sphinx/ext/autodoc/importer.py\", line 220, in import_module",
+                "ModuleNotFoundError: No module named 'foo.tests.test_bar'",
+                " [autodoc.import_object]",
+                "E   TypeError: ord() expected string of length 1, but int found",
+            ],
+            6,
         );
         assert_match(
             vec![
