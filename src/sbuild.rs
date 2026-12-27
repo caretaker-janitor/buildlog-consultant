@@ -1306,8 +1306,13 @@ pub fn find_failure_install_deps(
         section: mut focus_section,
         mut failure,
     } = find_install_deps_failure_description(sbuildlog)?;
-    // Without the package lists from `apt-get update`, apt cannot install anything.
-    if failure.as_ref().and_then(|f| f.problem.as_ref()).is_none() {
+    // Without the package lists from `apt-get update`, apt cannot install anything,
+    // and it then reports the packages it cannot find as broken.
+    if failure
+        .as_ref()
+        .and_then(|f| f.problem.as_ref())
+        .is_none_or(|problem| problem.as_any().is::<AptBrokenPackages>())
+    {
         if let Some(fetch_failure) = crate::apt::find_apt_get_update_fetch_warning(sbuildlog) {
             focus_section = Some("update chroot");
             failure = Some(fetch_failure);

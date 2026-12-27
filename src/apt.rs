@@ -93,7 +93,15 @@ pub fn find_apt_get_failure(lines: &[&str]) -> Option<Failure> {
             }) as Box<dyn Problem>);
             return Some(Failure::at_line(lines, offset, "direct match", error));
         }
-        if line == "E: Unable to correct problems, you have held broken packages." {
+        // apt-get starts its errors with "E: ", apt with "Error: ".
+        if matches!(
+            line.strip_prefix("E: ")
+                .or_else(|| line.strip_prefix("Error: ")),
+            Some(
+                "Unable to correct problems, you have held broken packages."
+                    | "Unable to satisfy dependencies. Reached two conflicting assignments:"
+            )
+        ) {
             let mut offsets = vec![];
             let mut broken = vec![];
             for j in (0..lineno).rev() {
@@ -630,6 +638,41 @@ mod tests {
                 .unwrap()
                 .broken,
             Some(vec![])
+        );
+    }
+
+    #[test]
+    fn test_solver3_conflicting_assignments() {
+        let lines = vec![
+            "Unsatisfied dependencies:",
+            " satisfy:command-line : Depends: python3-flit (>= 2) but it is not going to be installed",
+            "                        Depends: python3-flit (< 3) but it is not going to be installed",
+            "Error: Unable to satisfy dependencies. Reached two conflicting assignments:",
+            "   1. satisfy:command-line:amd64=1 is selected for install",
+            "   2. satisfy:command-line:amd64 Depends python3-flit (< 3)",
+            "      but none of the choices are installable:",
+            "      [no choices]",
+        ];
+
+        let failure = find_apt_get_failure(&lines).unwrap();
+
+        assert_eq!(failure.r#match.offsets(), vec![1, 2, 3]);
+        assert_eq!(
+            failure
+                .problem
+                .unwrap()
+                .as_any()
+                .downcast_ref::<AptBrokenPackages>()
+                .unwrap(),
+            &AptBrokenPackages {
+                description:
+                    "Error: Unable to satisfy dependencies. Reached two conflicting assignments:"
+                        .to_string(),
+                broken: Some(vec![
+                    "python3-flit (< 3)".to_string(),
+                    "python3-flit (>= 2)".to_string()
+                ]),
+            }
         );
     }
 
