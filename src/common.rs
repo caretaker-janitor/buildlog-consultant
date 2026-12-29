@@ -3652,6 +3652,22 @@ pub fn find_build_failure_description(lines: &[&str]) -> Result<Option<Failure>,
             cmake = true;
         }
         if let Some(failure) = match_lines(lines, lineno)? {
+            // A missing command can leave a missing file a few lines later.
+            if failure
+                .problem
+                .as_ref()
+                .is_some_and(|p| p.as_any().is::<MissingFile>())
+            {
+                for prev in (lineno.saturating_sub(5)..lineno).rev() {
+                    if let Some(cause) = match_lines(lines, prev)?.filter(|f| {
+                        f.problem
+                            .as_ref()
+                            .is_some_and(|p| p.as_any().is::<MissingCommand>())
+                    }) {
+                        return Ok(Some(cause));
+                    }
+                }
+            }
             return Ok(Some(failure));
         }
     }
@@ -4060,6 +4076,11 @@ mod tests {
             vec!["python3.7: can't open file 'setup.py': [Errno 2] No such file or directory"],
             1,
             Some(MissingBuildFile::new("setup.py".into())),
+        );
+        assert_match(
+            vec!["error: [Errno 2] No such file or directory: '/tmp/p/build/libfoo.so'"],
+            1,
+            Some(MissingFile::new("/tmp/p/build/libfoo.so".into())),
         );
         assert_match(
             vec![
@@ -4900,6 +4921,17 @@ mod tests {
         );
         assert_match(
             vec!["/bin/sh: 1: cmake: not found"],
+            1,
+            Some(MissingCommand {
+                command: "cmake".to_owned(),
+            }),
+        );
+        assert_match(
+            vec![
+                "../build-lib.sh: 21: cmake: not found",
+                "make: *** No targets specified and no makefile found.  Stop.",
+                "error: [Errno 2] No such file or directory: '/tmp/p/build/libfoo.so'",
+            ],
             1,
             Some(MissingCommand {
                 command: "cmake".to_owned(),
